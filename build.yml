@@ -1,0 +1,13 @@
+name: build
+on: [push, pull_request]
+jobs:
+  apple:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: cd apple && xcodegen generate
+      - name: Build for Mac
+        run: xcodebuild -project apple/GPUMonitor.xcodeproj -scheme GPUMonitor -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Build for iPhone and iPad
+        run: xcodebuild -project apple/GPUMonitor.xcodeproj -scheme GPUMonitor -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build

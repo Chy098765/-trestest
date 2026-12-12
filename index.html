@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Fractal GPU benchmark</title>
+<style>
+html,body{margin:0;height:100%;overscroll-behavior:none;-webkit-text-size-adjust:100%;background:#131115;overflow:hidden;color:#ece8f4;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+#c{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#000;touch-action:none;cursor:grab}
+#c:active{cursor:grabbing}
+#hud{--g:#6fcf8f;--p:14px;position:fixed;left:max(12px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));width:248px;padding:var(--p);box-sizing:border-box;color:#ece8f4;
+ background:rgba(22,20,28,.6);backdrop-filter:blur(28px) saturate(1.5);-webkit-backdrop-filter:blur(28px) saturate(1.5);
+ border:1px solid rgba(255,255,255,.08);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.05);
+ font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#hud[data-s=ok]{--g:#e5b567}#hud[data-s=low]{--g:#e5786b}#hud[data-s=idle]{--g:#6f697d}
+.main{display:flex;align-items:baseline;gap:14px}
+.pair{display:flex;align-items:baseline;gap:4px}
+#fps{font-size:44px;font-weight:600;line-height:1;letter-spacing:-.04em}
+#ms{font-size:18px;font-weight:500;line-height:1;color:rgba(236,232,244,.85);letter-spacing:-.01em}
+.unit{font-size:12px;font-weight:500;color:rgba(236,232,244,.45)}
+.fold{margin-left:auto;align-self:center;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:9px;background:rgba(255,255,255,.06);color:rgba(236,232,244,.6);cursor:pointer;transition:background .18s,color .18s}
+.fold:hover{background:rgba(255,255,255,.12);color:#fff}
+.fold svg{transition:transform .25s}
+#hud.min .fold svg{transform:rotate(180deg)}
+.meta{display:flex;align-items:center;gap:7px;margin-top:8px;min-width:0}
+.dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--g);transition:background .4s}
+#gpu{font-size:12px;color:rgba(236,232,244,.5);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hud.min .more{display:none}
+.gh{display:flex;justify-content:space-between;font-size:11px;color:rgba(236,232,244,.45)}
+.gh b{font-weight:500;color:rgba(236,232,244,.85);margin-left:3px}
+.gh span+span{margin-left:10px}
+#graph{display:block;position:static;transform:none;background:none;cursor:default;width:100%;height:64px;margin-top:6px}
+.sec{margin:14px calc(var(--p)*-1) 0;padding:14px var(--p) 0;border-top:1px solid rgba(255,255,255,.07);display:grid;gap:12px}
+.row{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:500;color:rgba(236,232,244,.85);min-height:28px}
+.seg{--i:0;--n:4;position:relative;display:grid;grid-template-columns:repeat(var(--n),1fr);height:30px;padding:2px;box-sizing:border-box;background:rgba(255,255,255,.06);border-radius:10px}
+.seg::before{content:"";position:absolute;left:2px;top:2px;bottom:2px;width:calc((100% - 4px)/var(--n));border-radius:8px;background:rgba(255,255,255,.15);box-shadow:0 1px 3px rgba(0,0,0,.3),inset 0 .5px 0 rgba(255,255,255,.12);transform:translateX(calc(var(--i)*100%));transition:transform .24s cubic-bezier(.3,.7,.2,1)}
+.seg button{position:relative;font:inherit;font-size:12px;font-weight:500;color:rgba(236,232,244,.5);background:none;border:0;border-radius:8px;padding:0;cursor:pointer;transition:color .18s,transform .12s}
+.seg button:hover{color:rgba(236,232,244,.9)}
+.seg button.on{color:#fff}
+.seg button:active{transform:scale(.95)}
+.seg button:focus-visible,.sw:focus-visible,.btn:focus-visible,.fold:focus-visible{outline:2px solid rgba(255,255,255,.85);outline-offset:1px}
+.sw{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:38px;height:22px;margin:0;border-radius:11px;background:rgba(255,255,255,.14);cursor:pointer;transition:background .22s}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .22s cubic-bezier(.3,.7,.2,1)}
+.sw:checked{background:#6fcf8f}
+.sw:checked::after{transform:translateX(16px)}
+.sw:hover:not(:checked){background:rgba(255,255,255,.2)}
+label.row{cursor:pointer}
+.btn{font:inherit;font-size:12px;font-weight:600;height:28px;padding:0 12px;border:0;border-radius:10px;background:rgba(255,255,255,.1);color:#fff;cursor:pointer;transition:background .18s,transform .12s,opacity .18s}
+.btn:hover:not(:disabled){background:rgba(255,255,255,.17)}
+.btn:active:not(:disabled){transform:scale(.97)}
+.btn:disabled{opacity:.55;cursor:default}
+.s3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:9px 10px;background:rgba(255,255,255,.04);border-radius:10px}
+.s3 div{display:grid;gap:2px;min-width:0}
+.k{font-size:11px;color:rgba(236,232,244,.45)}
+.v{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.note{font-size:11px;color:rgba(236,232,244,.4);margin-top:-4px;min-height:14px}
+[hidden]{display:none!important}
+.body{max-height:min(340px,calc(100dvh - 210px));overflow-y:auto;margin:0 -14px;padding:0 14px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.pane>*{min-width:0}
+.pane{display:grid;gap:12px;margin-top:12px}
+.grp h3{margin:0 0 4px;font-size:11px;font-weight:500;color:rgba(236,232,244,.45)}
+.grp+.grp{margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.06)}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:12px;line-height:22px;color:rgba(236,232,244,.55)}
+.kv span{flex:none}
+.kv b{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;font-weight:500;color:rgba(236,232,244,.92)}
+.kv b em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mt{flex:none;width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.mt i{display:block;height:100%;width:0;border-radius:2px;background:#6fcf8f;transition:width .4s}
+.mt.hot i{background:#e5b567}
+.kv b.na{color:rgba(236,232,244,.3);font-weight:400}
+@media(max-width:520px){#hud{width:min(calc(100vw - 24px),360px)}}
+@media(pointer:coarse){.seg{height:36px}.btn{height:34px}.fold{width:32px;height:32px}.sw{width:44px;height:26px;border-radius:13px}.sw::after{width:22px;height:22px}.sw:checked::after{transform:translateX(18px)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#err{pointer-events:none;position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<canvas id="c" width="1024" height="1024"></canvas>
+<div id="hud" data-s="good" role="region" aria-label="Performance">
+  <div class="main">
+    <div class="pair"><span id="fps">0</span><span class="unit">fps</span></div>
+    <div class="pair"><span id="ms">-</span><span class="unit">ms</span></div>
+    <button class="fold" id="fold" aria-expanded="true" aria-label="Collapse panel"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5 6 4l3.5 3.5"/></svg></button>
+  </div>
+  <div class="meta"><span class="dot"></span><span id="gpu"></span></div>
+  <div class="more">
+    <div class="seg" id="tabs" role="tablist" style="--n:3;margin-top:14px"><button role="tab" data-t="r">Render</button><button role="tab" data-t="c">CPU</button><button role="tab" data-t="s">System</button></div>
+    <div class="body">
+      <div class="pane" data-p="r">
+        <div><div class="gh"><span>Last 30 s</span><span><span>Avg<b id="avg">-</b></span><span>Low<b id="low">-</b></span></span></div>
+        <canvas id="graph" aria-hidden="true"></canvas></div>
+        <div><div class="row" id="resl">Resolution</div>
+          <div class="seg" id="seg" style="--n:5" role="radiogroup" aria-labelledby="resl"><button role="radio" data-r="512">512</button><button role="radio" data-r="1024">1024</button><button role="radio" data-r="2048">2048</button><button role="radio" data-r="4096">4096</button><button role="radio" data-r="16384">Max</button></div><div class="note" id="resNote" style="margin-top:8px"></div></div>
+        <label class="row">Auto-rotate<input type="checkbox" id="auto" class="sw" role="switch" checked></label>
+      </div>
+      <div class="pane" data-p="c" hidden>
+        <div class="row">CPU<button class="btn" id="cpuBtn">Run test</button></div>
+        <div class="s3"><div><span class="k">Single</span><span class="v" id="s1">-</span></div><div><span class="k">Multi</span><span class="v" id="sN">-</span></div><div><span class="k">Scaling</span><span class="v" id="sc">-</span></div></div>
+        <div class="note" id="cpuInfo">Scores in Mops/s. Rendering pauses during the test.</div>
+      </div>
+      <div class="pane" data-p="s" hidden><div id="sys"></div></div>
+    </div>
+  </div>
+</div>
+<div id="err"></div>
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('c');
+const VS=`attribute vec4 position;varying vec3 dir,localdir;
+uniform vec3 right,forward,up;
+void main(){gl_Position=position;dir=forward+right*position.x+up*position.y;localdir=vec3(position.xy,-1.0);}`;
+const FS=`precision highp float;
+uniform vec3 right,forward,up,origin;uniform float len;
+varying vec3 dir,localdir;
+const float STEP=0.002;
+float kernal(vec3 ver){
+ vec3 a=ver;float b,c,d;
+ for(int i=0;i<5;i++){
+  b=length(a);c=atan(a.y,a.x)*8.0;d=acos(a.z/b)*8.0;b=pow(b,8.0);
+  a=vec3(b*sin(d)*cos(c),b*sin(d)*sin(c),b*cos(d))+ver;
+  if(b>6.0)break;
+ }
+ return 4.0-dot(a,a);
+}
+void main(){
+ vec3 color=vec3(0.0);
+ float v,v1=kernal(origin+dir*(STEP*len)),r1,r2,r3=0.0;
+ bool hit=false;
+ for(int k=2;k<1002;k++){
+  float t=STEP*len*float(k);
+  v=kernal(origin+dir*t);
+  if(v>0.0&&v1<0.0){
+   r1=t-STEP*len;r2=t;
+   for(int l=0;l<8;l++){r3=0.5*(r1+r2);if(kernal(origin+dir*r3)>0.0)r2=r3;else r1=r3;}
+   if(r3<2.0*len){hit=true;break;}
+  }
+  v1=v;
+ }
+ if(hit){
+  vec3 p=origin+dir*r3;float rr=dot(p,p),e=r3*0.00025;
+  vec3 n=vec3(kernal(p-right*e)-kernal(p+right*e),kernal(p-up*e)-kernal(p+up*e),kernal(p+forward*e)-kernal(p-forward*e));
+  n=normalize(n);
+  vec3 d=normalize(localdir);
+  vec3 rf=n*(-2.0*dot(d,n))+d;
+  vec3 L=vec3(0.276,0.920,0.276);
+  float s=max(0.0,dot(rf,L));s=s*s*s*s;
+  float li=s*0.45+dot(n,L)*0.25+0.3;
+  color=(sin(rr*10.0+vec3(0.0,2.05,-2.05))*0.5+0.5)*li;
+ }
+ gl_FragColor=vec4(color,1.0);
+}`;
+const gl=canvas.getContext('webgl',{preserveDrawingBuffer:true});
+const U={};
+function fail(m){const e=$('err');e.textContent=m;e.style.display='grid';$('hud').style.display='none'}
+if(!gl)fail('WebGL is not available in this browser.');
+else{
+  const mk=(t,s)=>{const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);
+    if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(h));return h};
+  try{
+    const p=gl.createProgram();
+    gl.attachShader(p,mk(gl.VERTEX_SHADER,VS));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,FS));
+    gl.linkProgram(p);gl.useProgram(p);
+    ['right','forward','up','origin','len'].forEach(n=>U[n]=gl.getUniformLocation(p,n));
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,-1,0,1,1,0,-1,1,0]),gl.STATIC_DRAW);
+    const loc=gl.getAttribLocation(p,'position');
+    gl.vertexAttribPointer(loc,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(loc);
+    const x=gl.getExtension('WEBGL_debug_renderer_info');
+    $('gpu').textContent=x?gl.getParameter(x.UNMASKED_RENDERER_WEBGL):'';
+    $('gpu').title=$('gpu').textContent;
+    start();
+  }catch(e){fail('Shader failed: '+e.message)}
+}
+function start(){
+  let a1=2.8,a2=0.4,len=1.6,last=performance.now(),acc=0,frames=0,testing=false,hz=60,res=1024,tl=null;
+  const TILE=512,px1=new Uint8Array(4),fmt=f=>f<10?f.toFixed(1):Math.round(f);
+  const hist=[],NS=60,coarse=matchMedia('(pointer:coarse)').matches;
+  const cores=Math.min(32,navigator.hardwareConcurrency||4);
+  function fit(){const s=Math.min(innerWidth,innerHeight);canvas.style.width=canvas.style.height=s+'px'}
+  function setRes(r){
+    canvas.width=canvas.height=r;res=Math.min(r,gl.drawingBufferWidth)||r;
+    gl.viewport(0,0,res,res);gl.disable(gl.SCISSOR_TEST);tl=null;hist.length=0;
+    const mp=res*res/1e6;
+    $('resNote').textContent=`${res}×${res}, ${mp<10?mp.toFixed(1):Math.round(mp)} MP per frame`+(res<r?' (device limit)':'')+(res>2048?'. Rendered in tiles, so a frame can take seconds.':'');
+  }
+  const MAXR=Math.min(...gl.getParameter(gl.MAX_VIEWPORT_DIMS),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_TEXTURE_SIZE),16384);
+  const maxBtn=$('seg').lastElementChild;maxBtn.dataset.r=MAXR;maxBtn.title=`Largest size this GPU reports: ${MAXR} px`;
+  addEventListener('resize',fit);fit();
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();const m=$('err');m.textContent='The GPU stopped this page. Reload and choose a lower resolution.';m.style.display='grid'});
+
+  /* panel: collapse */
+  const hud=$('hud'),fold=$('fold');
+  function setMin(m){hud.classList.toggle('min',m);fold.setAttribute('aria-expanded',!m);fold.setAttribute('aria-label',m?'Expand panel':'Collapse panel')}
+  fold.onclick=()=>setMin(!hud.classList.contains('min'));setMin(innerWidth<520);
+
+  /* panel: segmented controls and tabs */
+  function makeSeg(el,init,cb){
+    const o=[...el.querySelectorAll('button')];
+    function pick(i,f){o.forEach((x,j)=>{x.classList.toggle('on',j===i);x.setAttribute('aria-checked',j===i);x.setAttribute('aria-selected',j===i);x.tabIndex=j===i?0:-1});
+      el.style.setProperty('--i',i);cb(i,o[i]);if(f)o[i].focus()}
+    o.forEach((b,i)=>{b.onclick=()=>pick(i);b.onkeydown=e=>{const k={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];
+      if(k){e.preventDefault();pick((i+k+o.length)%o.length,true)}}});
+    pick(init);
+  }
+  makeSeg($('seg'),coarse?0:1,(i,b)=>setRes(+b.dataset.r)); // phones and tablets start at 512
+  let tab=0;
+  makeSeg($('tabs'),0,i=>{tab=i;document.querySelectorAll('.pane').forEach(p=>p.hidden=p.dataset.p!=='rcs'[i]);
+    if(i===0)queueMicrotask(()=>graph(hud.dataset.s));if(i===2)heap()});
+
+  /* panel: system information (only what this browser exposes) */
+  const GROUPS=[['Processor',[['cload','Load'],['ccore','Cores']]],
+   ['Memory',[['ram','Used'],['swap','Swap'],['mem','Device memory'],['heap','JS heap']]],
+   ['Battery and thermal',[['bat','Level'],['pow','Power'],['bhp','Health'],['cyc','Cycles'],['therm','Thermal state']]],
+   ['Storage',[['disk','Used']]],
+   ['Network',[['online','Status'],['net','Connection'],['down','Downlink'],['rtt','Latency'],['rx','Download'],['tx','Upload']]],
+   ['Display',[['scr','Screen'],['hzv','Refresh rate'],['clr','Color'],['ori','Orientation']]],
+   ['GPU',[['gpuN','Renderer'],['gpuA','API'],['tex','Max texture'],['ext','Extensions']]],
+   ['Device',[['plat','Platform'],['model','Model'],['chip','Chip'],['brow','Browser'],['cpu','Threads'],['upt','Uptime'],['touch','Touch'],['loc','Locale']]]];
+  GROUPS.forEach(([t,rows])=>{const g=document.createElement('div');g.className='grp';
+    g.innerHTML=`<h3>${t}</h3>`+rows.map(([k,l])=>`<div class="kv"><span>${l}</span><b id="y-${k}"><i class="mt" hidden><i></i></i><em>-</em></b></div>`).join('');$('sys').append(g)});
+  const NA='Not available';
+  const setS=(k,v,na,pct)=>{const b=$('y-'+k),m=b.firstChild;b.lastChild.textContent=v;b.title=v;b.classList.toggle('na',!!na);
+    m.hidden=pct==null;if(pct!=null){m.firstChild.style.width=Math.max(0,Math.min(100,pct))+'%';m.classList.toggle('hot',pct>85&&k!=='bat'&&k!=='bhp')}};
+  if(navigator.getBattery)navigator.getBattery().then(b=>{
+    const u=()=>{const t=b.charging?b.chargingTime:b.dischargingTime;setS('bat',Math.round(b.level*100)+'%',0,b.level*100);
+      setS('pow',(b.charging?'Charging':'On battery')+(isFinite(t)&&t>0?`, ${Math.floor(t/3600)} h ${Math.round(t%3600/60)} min ${b.charging?'to full':'left'}`:''))};
+    ['levelchange','chargingchange','chargingtimechange','dischargingtimechange'].forEach(e=>b.addEventListener(e,u));u()}).catch(()=>{setS('bat',NA,1);setS('pow',NA,1)});
+  else{setS('bat',NA,1);setS('pow',NA,1)}
+  const dm=navigator.deviceMemory;setS('mem',dm?(dm>=8?'8+ GB':dm+' GB'):NA,!dm);
+  function heap(){const m=performance.memory;m?setS('heap',`${Math.round(m.usedJSHeapSize/1048576)} of ${Math.round(m.jsHeapSizeLimit/1048576)} MB`):setS('heap',NA,1)}
+  heap();setInterval(()=>{if(tab===2&&!document.hidden)heap()},1000);
+  const cn=navigator.connection||navigator.mozConnection;
+  function net(){setS('online',navigator.onLine?'Online':'Offline');
+    if(cn){setS('net',(cn.effectiveType||'unknown').toUpperCase()+(cn.saveData?', data saver':''));setS('down',cn.downlink+' Mbps');setS('rtt',cn.rtt+' ms')}
+    else['net','down','rtt'].forEach(k=>setS(k,NA,1))}
+  if(cn)cn.addEventListener('change',net);addEventListener('online',net);addEventListener('offline',net);net();
+  function disp(){setS('scr',`${screen.width}×${screen.height} @${devicePixelRatio}x`);
+    setS('clr',(matchMedia('(color-gamut: p3)').matches?'Display P3':'sRGB')+(matchMedia('(dynamic-range: high)').matches?', HDR':'')+`, ${screen.colorDepth}-bit`);
+    setS('ori',((screen.orientation&&screen.orientation.type)||(innerWidth>innerHeight?'landscape':'portrait')).replace(/-(primary|secondary)/,''))}
+  addEventListener('resize',disp);disp();setS('hzv','Measuring...');
+  const x=gl.getExtension('WEBGL_debug_renderer_info');
+  setS('gpuN',x?gl.getParameter(x.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER));
+  setS('gpuA',String(gl.getParameter(gl.VERSION)).split(' (')[0]);
+  setS('tex',gl.getParameter(gl.MAX_TEXTURE_SIZE)+' px');setS('ext',(gl.getSupportedExtensions()||[]).length);
+  const ua=navigator.userAgent,uad=navigator.userAgentData,v=(ua.match(/(?:Edg|Firefox|Chrome|CriOS|Version)\/(\d+)/)||[])[1];
+  setS('plat',navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1?'iPadOS':(uad&&uad.platform)||(/iPhone/.test(ua)?'iOS':/Android/.test(ua)?'Android':/Mac/.test(ua)?'macOS':/Win/.test(ua)?'Windows':/Linux/.test(ua)?'Linux':'Unknown'));
+  setS('brow',(/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/Chrome\/|CriOS/.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'Unknown')+(v?' '+v:''));
+  setS('cpu',cores+(navigator.hardwareConcurrency?'':' (estimated)'));
+  setS('touch',navigator.maxTouchPoints?navigator.maxTouchPoints+' points':'None');
+  setS('loc',navigator.language+', '+Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const APPONLY=['cload','ccore','ram','swap','bhp','cyc','therm','disk','rx','tx','model','chip','upt'];
+  if(!window.sysmon){
+    APPONLY.forEach(k=>setS(k,'Mac app only',1));
+    const h=document.createElement('div');h.className='note';h.style.marginBottom='12px';
+    h.textContent='Install the Mac app to see CPU load, thermals, battery health, storage and network speed.';$('sys').prepend(h);
+  }else{
+    const A=window.sysmon,GB=b=>(b/1073741824).toFixed(b>=1.07e10?0:1),
+      RATE=b=>b==null?'-':b>=1048576?(b/1048576).toFixed(1)+' MB/s':Math.round(b/1024)+' KB/s',
+      T={nominal:'Nominal',fair:'Fair',serious:'Serious',critical:'Critical'};
+    A.static().then(d=>{setS('chip',d.cpu);setS('model',d.model);setS('plat',d.os);
+      setS('ccore',d.perf?`${d.perf} performance, ${d.eff} efficiency`:`${d.physical} cores, ${d.cores} threads`);
+      if(d.gpu)setS('gpuN',d.gpu)}).catch(()=>{});
+    const live=async()=>{try{
+      const d=await A.live(),r=d.ram,bt=d.bat;
+      setS('cload',d.load.toFixed(0)+'%',0,d.load);
+      setS('ram',`${GB(r.used)} of ${GB(r.total)} GB`,0,100*r.used/r.total);
+      setS('swap',r.swapTotal?`${GB(r.swapUsed)} of ${GB(r.swapTotal)} GB`:'None',0,r.swapTotal?100*r.swapUsed/r.swapTotal:null);
+      if(bt&&bt.has){setS('bat',Math.round(bt.pct)+'%',0,bt.pct);
+        setS('pow',(bt.charging?'Charging':d.onBattery?'On battery':'Plugged in')+(bt.mins>0?`, ${Math.floor(bt.mins/60)} h ${bt.mins%60} min ${bt.charging?'to full':'left'}`:''));
+        setS('bhp',bt.health?bt.health+'%':NA,!bt.health);setS('cyc',bt.cycles!=null?bt.cycles:NA,bt.cycles==null)}
+      else{setS('bat','No battery',1);setS('pow',d.onBattery?'On battery':'Plugged in');setS('bhp','-',1);setS('cyc','-',1)}
+      setS('therm',T[d.thermal]||'Unknown',!T[d.thermal]);
+      d.disk?setS('disk',`${GB(d.disk.used)} of ${GB(d.disk.size)} GB`,0,d.disk.use):setS('disk',NA,1);
+      setS('rx',RATE(d.net&&d.net.rx));setS('tx',RATE(d.net&&d.net.tx));
+      setS('upt',`${Math.floor(d.uptime/86400)} d ${Math.floor(d.uptime%86400/3600)} h`);
+    }catch(e){}};
+    live();setInterval(()=>{if(tab===2&&!document.hidden)live()},1000);
+  }
+  function measureHz(){return new Promise(res=>{const ds=[];let p=0;
+    function f(t){if(p)ds.push(t-p);p=t;if(ds.length<40)requestAnimationFrame(f);
+      else{ds.sort((a,b)=>a-b);const h=1000/ds[20];res([24,30,48,50,60,72,75,90,100,120,144,165,240].reduce((a,b)=>Math.abs(b-h)<Math.abs(a-h)?b:a))}}
+    requestAnimationFrame(f)})}
+
+  /* panel: graph (real measurements only, one sample per 500 ms) */
+  const gr=$('graph'),gx=gr.getContext('2d');
+  const COL={good:[111,207,143],ok:[229,181,103],low:[229,120,107]};
+  function graph(state){
+    const d=devicePixelRatio||1,w=gr.clientWidth,h=gr.clientHeight;
+    if(!w)return;
+    if(gr.width!==Math.round(w*d)||gr.height!==Math.round(h*d)){gr.width=Math.round(w*d);gr.height=Math.round(h*d)}
+    gx.setTransform(d,0,0,d,0,0);gx.clearRect(0,0,w,h);
+    const top=Math.ceil(Math.max(hz,...hist)/30)*30,pw=w-26,pt=6,ph=h-pt-2,c=COL[state]||COL.good;
+    const Y=v=>pt+(1-v/top)*ph;
+    gx.font='10px system-ui,-apple-system,sans-serif';gx.textBaseline='middle';gx.lineWidth=1;
+    [0,top/2,top].forEach(v=>{const y=Math.round(Y(v))+.5;
+      gx.strokeStyle='rgba(255,255,255,.07)';gx.beginPath();gx.moveTo(0,y);gx.lineTo(pw,y);gx.stroke();
+      gx.fillStyle='rgba(236,232,244,.4)';gx.fillText(Math.round(v),pw+6,Math.min(Math.max(y,6),h-6))});
+    if(hist.length<2)return;
+    const st=pw/(NS-1),P=hist.map((v,i)=>[pw-(hist.length-1-i)*st,Y(v)]);
+    const path=()=>{gx.beginPath();gx.moveTo(P[0][0],P[0][1]);
+      for(let i=1;i<P.length-1;i++)gx.quadraticCurveTo(P[i][0],P[i][1],(P[i][0]+P[i+1][0])/2,(P[i][1]+P[i+1][1])/2);
+      gx.lineTo(P[P.length-1][0],P[P.length-1][1])};
+    path();gx.lineTo(pw,Y(0));gx.lineTo(P[0][0],Y(0));gx.closePath();
+    const g=gx.createLinearGradient(0,pt,0,h);g.addColorStop(0,`rgba(${c},.3)`);g.addColorStop(1,`rgba(${c},0)`);
+    gx.fillStyle=g;gx.fill();
+    path();gx.lineJoin='round';gx.lineWidth=1.5;gx.strokeStyle=`rgb(${c})`;gx.stroke();
+    const l=P[P.length-1];gx.beginPath();gx.arc(l[0],l[1],2.5,0,7);gx.fillStyle=`rgb(${c})`;gx.fill();
+  }
+  function report(f,ms){
+    const st=f>=hz*.92?'good':f>=hz*.5?'ok':'low';
+    $('fps').textContent=fmt(f);$('ms').textContent=ms>=100?Math.round(ms):ms.toFixed(1);hud.dataset.s=st;
+    hist.push(f);if(hist.length>NS)hist.shift();
+    $('avg').textContent=fmt(hist.reduce((a,b)=>a+b)/hist.length);$('low').textContent=fmt(Math.min(...hist));
+    graph(st);
+  }
+  addEventListener('resize',()=>graph(hud.dataset.s));
+
+  /* panel: CPU test */
+  const WURL=URL.createObjectURL(new Blob([`onmessage=e=>{const n=e.data;let x=0,h=2166136261|0;
+for(let i=1;i<=n;i++){x+=Math.sqrt(i)*Math.sin(i*1e-3);h=Math.imul(h^i,16777619);h^=h>>>13;}postMessage(h+x);}`],{type:'text/javascript'}));
+  const N=20e6;
+  const runWorkers=(count,n)=>new Promise((res,rej)=>{
+    let done=0;const ws=[],t=performance.now();
+    for(let i=0;i<count;i++){
+      const w=new Worker(WURL);ws.push(w);
+      w.onerror=e=>{ws.forEach(x=>x.terminate());rej(e)};
+      w.onmessage=()=>{if(++done===count){const s=(performance.now()-t)/1000;ws.forEach(x=>x.terminate());res(count*n/1e6/s)}};
+      w.postMessage(n);
+    }});
+  const tick=()=>new Promise(r=>setTimeout(r,30));
+  $('cpuBtn').onclick=async()=>{
+    if(testing)return;
+    const b=$('cpuBtn');testing=true;b.disabled=true;hud.dataset.s='idle';
+    ['s1','sN','sc'].forEach(i=>$(i).textContent='-');
+    try{
+      b.textContent='Single...';await tick();await runWorkers(1,2e6);
+      const s1=Math.max(await runWorkers(1,N),await runWorkers(1,N));$('s1').textContent=Math.round(s1);
+      b.textContent='Multi...';await tick();
+      const sN=Math.max(await runWorkers(cores,N),await runWorkers(cores,N));$('sN').textContent=Math.round(sN);
+      $('sc').textContent=(sN/s1).toFixed(1)+'x';
+      $('cpuInfo').textContent=`${cores} threads${navigator.hardwareConcurrency?'':' (estimated)'}, ${Math.round(100*sN/s1/cores)}% scaling efficiency.`;
+    }catch(e){$('cpuInfo').textContent='This browser blocked Web Workers, so the CPU test cannot run.'}
+    b.textContent='Run again';b.disabled=false;testing=false;acc=0;frames=0;last=performance.now();
+  };
+
+  /* input */
+  const ptrs=new Map();let pinch=0;
+  canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);pinch=0});
+  canvas.addEventListener('pointerup',e=>{ptrs.delete(e.pointerId);pinch=0});
+  canvas.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);pinch=0});
+  canvas.addEventListener('pointermove',e=>{
+    const p=ptrs.get(e.pointerId);if(!p)return;
+    if(ptrs.size===1){a1+=(e.clientX-p[0])*0.005;a2=Math.max(-1.5,Math.min(1.5,a2+(e.clientY-p[1])*0.005))}
+    p[0]=e.clientX;p[1]=e.clientY;
+    if(ptrs.size===2){const [q,r]=[...ptrs.values()],d=Math.hypot(q[0]-r[0],q[1]-r[1]);
+      if(pinch)len=Math.max(0.3,Math.min(4,len*pinch/d));pinch=d}
+  });
+  canvas.addEventListener('wheel',e=>{e.preventDefault();len=Math.max(0.3,Math.min(4,len*Math.exp(e.deltaY*0.001)))},{passive:false});
+
+  /* render loop (unchanged) */
+  function cam(a1,a2,len){
+    const c1=Math.cos(a1),s1=Math.sin(a1),c2=Math.cos(a2),s2=Math.sin(a2);
+    gl.uniform1f(U.len,len);
+    gl.uniform3f(U.origin,len*c1*c2,len*s2,len*s1*c2);
+    gl.uniform3f(U.right,s1,0,-c1);
+    gl.uniform3f(U.up,-s2*c1,c2,-s2*s1);
+    gl.uniform3f(U.forward,-c1*c2,-s2,-s1*c2);
+  }
+  function draw(){cam(a1,a2,len);gl.drawArrays(gl.TRIANGLES,0,6)}
+  function tiled(){ // huge frames are drawn in small tiles so the GPU never stalls the system
+    const cols=Math.ceil(res/TILE),n=cols*cols;
+    if(!tl)tl={i:0,t0:performance.now(),c:[a1,a2,len]};
+    cam(...tl.c);gl.enable(gl.SCISSOR_TEST);
+    const t=performance.now();
+    while(tl.i<n&&performance.now()-t<10){
+      const x=(tl.i%cols)*TILE,y=Math.floor(tl.i/cols)*TILE;
+      gl.scissor(x,y,TILE,TILE);gl.drawArrays(gl.TRIANGLES,0,6);
+      gl.readPixels(Math.min(x,res-1),Math.min(y,res-1),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px1); // waits for this tile
+      tl.i++;
+    }
+    if(tl.i>=n){const ms=performance.now()-tl.t0;tl=null;report(1000/ms,ms)}
+  }
+  function loop(now){
+    const dt=now-last;last=now;
+    if(!testing){
+      if($('auto').checked&&!ptrs.size)a1+=dt*0.0006;
+      if(res<=2048){draw();acc+=dt;frames++;
+        if(acc>=500){report(Math.round(frames*1000/acc),acc/frames);acc=0;frames=0}}
+      else tiled();
+    }
+    requestAnimationFrame(loop);
+  }
+  (window.sysmon?window.sysmon.static().then(d=>d.refreshHz).catch(()=>0):Promise.resolve(0)).then(h=>h||measureHz()).then(h=>{hz=h;setS('hzv',h+' Hz');last=performance.now();requestAnimationFrame(loop)});
+}
+</script>
+</body>
+</html>
